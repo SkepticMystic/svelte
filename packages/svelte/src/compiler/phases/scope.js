@@ -785,23 +785,8 @@ export class Scope {
 	 * @param {AST.SvelteNode[]} path
 	 */
 	reference(node, path) {
-		path = [...path]; // ensure that mutations to path afterwards don't affect this reference
-		let references = this.references.get(node.name);
-
-		if (!references) this.references.set(node.name, (references = []));
-
-		references.push({ node, path });
-
-		const binding = this.declarations.get(node.name);
-		if (binding) {
-			binding.references.push({ node, path });
-		} else if (this.parent) {
-			this.parent.reference(node, path);
-		} else {
-			// no binding was found, and this is the top level scope,
-			// which means this is a global
-			this.root.conflicts.add(node.name);
-		}
+		// copy once, so that mutations to path afterwards don't affect this reference
+		add_reference(this, { node, path: [...path] });
 	}
 
 	/**
@@ -816,6 +801,41 @@ export class Scope {
 		if (current) return current;
 
 		return new Evaluation(this, expression, values);
+	}
+}
+
+/**
+ * Records a reference in `scope` and each of its parents up to the one declaring the binding.
+ * `reference` must not be mutated afterwards: it is shared by all those scopes (and bindings)
+ * @param {Scope} scope
+ * @param {{ node: Identifier; path: AST.SvelteNode[] }} reference
+ */
+function add_reference(scope, reference) {
+	const name = reference.node.name;
+
+	/** @type {Scope | null} */
+	let s = scope;
+
+	while (s !== null) {
+		let references = s.references.get(name);
+
+		if (!references) s.references.set(name, (references = []));
+
+		references.push(reference);
+
+		const binding = s.declarations.get(name);
+		if (binding) {
+			binding.references.push(reference);
+			return;
+		}
+
+		if (s.parent === null) {
+			// no binding was found, and this is the top level scope,
+			// which means this is a global
+			s.root.conflicts.add(name);
+		}
+
+		s = s.parent;
 	}
 }
 
@@ -1432,8 +1452,8 @@ export function create_scopes(ast, root, allow_reactive_declarations, parent) {
 
 	// we do this after the fact, so that we don't need to worry
 	// about encountering references before their declarations
-	for (const [scope, { node, path }] of references) {
-		scope.reference(node, path);
+	for (const [scope, reference] of references) {
+		add_reference(scope, reference); // its path is already a copy
 	}
 
 	for (const [scope, node, value] of updates) {
