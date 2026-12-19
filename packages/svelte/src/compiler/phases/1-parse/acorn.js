@@ -289,9 +289,16 @@ function handle_parse_error(err) {
 
 /**
  * @param {acorn.Expression} node
+ * @param {string} source
  * @returns {acorn.Expression}
  */
-export function remove_parens(node) {
+export function remove_parens(node, source) {
+	// a `ParenthesizedExpression` starts with a `(` inside the node: without one, there is nothing to walk
+	let i = /** @type {number} */ (node.start);
+	const end = /** @type {number} */ (node.end);
+	while (i < end && source.charCodeAt(i) !== 40) i += 1;
+	if (i === end) return node;
+
 	return walk(node, null, {
 		ParenthesizedExpression(node, context) {
 			const expression = /** @type {any} */ (context.visit(node.expression));
@@ -309,6 +316,20 @@ export function remove_parens(node) {
 			return expression;
 		}
 	});
+}
+
+/**
+ * Whether `source.slice(start, end)` matches `/^[,) \t]*$/`, the gap allowed before a trailing comment
+ * @param {string} source
+ * @param {number} start
+ * @param {number} end
+ */
+function only_trailing(source, start, end) {
+	for (let i = start; i < end; i++) {
+		const code = source.charCodeAt(i);
+		if (code !== 44 && code !== 41 && code !== 32 && code !== 9) return false;
+	}
+	return true;
 }
 
 /**
@@ -355,11 +376,15 @@ function get_comment_handlers(source, comments, index = 0) {
 
 		/** @param {acorn.Node & { leadingComments?: CommentWithLocation[]; trailingComments?: CommentWithLocation[]; }} ast */
 		add_comments(ast) {
-			if (comments.length === 0) return;
+			// comments arrive in source order: if the last one is before `index`, all of them are
+			if (comments.length === 0 || comments[comments.length - 1].start < index) return;
 
 			comments = comments
 				.filter((comment) => comment.start >= index)
 				.map(({ type, value, start, end }) => ({ type, value, start, end }));
+
+			// nothing to attach (e.g. a template expression after a commented <script>): skip the walk
+			if (comments.length === 0) return;
 
 			walk(ast, null, {
 				_(node, { next, path }) {
@@ -370,13 +395,19 @@ function get_comment_handlers(source, comments, index = 0) {
 						(node.leadingComments ||= []).push(comment);
 					}
 
-					next();
+					// A comment can only end up on a descendant if it starts inside this node, or
+					// right after it with nothing but `,) \t` in between: otherwise skip the subtree
+					if (
+						comments[0] &&
+						(comments[0].start < node.end || only_trailing(source, node.end, comments[0].start))
+					) {
+						next();
+					}
 
 					if (comments[0]) {
 						const parent = /** @type {any} */ (path.at(-1));
 
 						if (parent === undefined || node.end !== parent.end) {
-							const slice = source.slice(node.end, comments[0].start);
 							const is_last_in_body =
 								((parent?.type === 'BlockStatement' || parent?.type === 'Program') &&
 									parent.body.indexOf(node) === parent.body.length - 1) ||
@@ -395,7 +426,10 @@ function get_comment_handlers(source, comments, index = 0) {
 									(node.trailingComments ||= []).push(comment);
 									comments.shift();
 								}
-							} else if (node.end <= comments[0].start && /^[,) \t]*$/.test(slice)) {
+							} else if (
+								node.end <= comments[0].start &&
+								only_trailing(source, node.end, comments[0].start)
+							) {
 								node.trailingComments = [/** @type {CommentWithLocation} */ (comments.shift())];
 							}
 						}
