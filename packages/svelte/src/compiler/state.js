@@ -123,9 +123,38 @@ export function get_ignore_snapshot() {
 }
 
 /**
+ * Nodes visited (see `record_ignore_snapshot`) before the first `push_ignore` of this compilation.
+ * Their snapshot is necessarily empty, and as long as nothing was pushed, an empty snapshot in
+ * `ignore_map` behaves exactly like a missing entry (`ignore_stack` is empty too). So they are
+ * only added to `ignore_map` once something is pushed, which most components never do.
+ * @type {Array<AST.SvelteNode | NodeLike> | null}
+ */
+let ignore_pending = [];
+
+/**
+ * Records the current ignore snapshot for `node` in `ignore_map`
+ * @param {AST.SvelteNode | NodeLike} node
+ */
+export function record_ignore_snapshot(node) {
+	if (ignore_pending === null) {
+		ignore_map.set(node, get_ignore_snapshot());
+	} else {
+		ignore_pending.push(node);
+	}
+}
+
+/**
  * @param {string[]} ignores
  */
 export function push_ignore(ignores) {
+	// an empty push (as for most `<svelte:options>`) ignores nothing: pending nodes can stay pending
+	if (ignore_pending !== null && ignores.length > 0) {
+		/** @type {Set<string>[]} */
+		const empty = [];
+		for (const node of ignore_pending) ignore_map.set(node, empty);
+		ignore_pending = null;
+	}
+
 	const next = new Set([...(ignore_stack.at(-1) || []), ...ignores]);
 	ignore_stack.push(next);
 	cached_ignore_snapshot = null;
@@ -187,5 +216,6 @@ export function adjust(state) {
 
 	ignore_stack = [];
 	ignore_map = new Map(); // faster than .clear()
+	ignore_pending = [];
 	cached_ignore_snapshot = null;
 }
