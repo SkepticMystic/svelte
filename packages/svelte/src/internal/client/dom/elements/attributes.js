@@ -46,7 +46,6 @@ import { current_renderer } from '../../custom-renderer/state.js';
 export const CLASS = Symbol('class');
 export const STYLE = Symbol('style');
 
-const IS_CUSTOM_ELEMENT = Symbol('is custom element');
 const IS_HTML = Symbol('is html');
 
 const LINK_TAG = IS_XHTML ? 'link' : 'LINK';
@@ -328,7 +327,9 @@ function set_attributes(
 	should_remove_defaults = false,
 	skip_warning = false
 ) {
-	if (hydrating && should_remove_defaults && node_name(element) === INPUT_TAG) {
+	var tag = node_name(element);
+
+	if (hydrating && should_remove_defaults && tag === INPUT_TAG) {
 		if (!('defaultValue' in next || 'defaultChecked' in next)) {
 			remove_input_defaults(/** @type {HTMLInputElement} */ (element));
 		}
@@ -336,8 +337,11 @@ function set_attributes(
 
 	var attributes = get_attributes(element);
 
-	var is_custom_element = attributes[IS_CUSTOM_ELEMENT];
-	var preserve_attribute_case = !attributes[IS_HTML];
+	var is_custom_element = tag.includes('-');
+	// reading the namespace is slow, so only do it once, and only for elements that need it
+	var is_html = /** @type {boolean} */ (
+		attributes[IS_HTML] ??= current_renderer == null && element.namespaceURI === NAMESPACE_HTML
+	);
 
 	// If we're hydrating but the custom element is from Svelte, and it already scaffolded,
 	// then it might run block logic in hydration mode, which we have to prevent.
@@ -347,8 +351,8 @@ function set_attributes(
 	}
 
 	var current = prev || {};
-	var is_option_element = node_name(element) === OPTION_TAG;
-	var is_select_element = node_name(element) === SELECT_TAG;
+	var is_option_element = tag === OPTION_TAG;
+	var is_select_element = tag === SELECT_TAG;
 
 	try {
 		for (var key in prev) {
@@ -373,7 +377,7 @@ function set_attributes(
 		if (
 			// the following logic only makes sense in a DOM environment
 			current_renderer == null &&
-			node_name(element) === INPUT_TAG &&
+			tag === INPUT_TAG &&
 			'type' in next &&
 			('value' in next || '__value' in next)
 		) {
@@ -417,7 +421,6 @@ function set_attributes(
 			}
 
 			if (key === 'class') {
-				var is_html = current_renderer == null && element.namespaceURI === NAMESPACE_HTML;
 				set_class(element, is_html, value, css_hash, prev?.[CLASS], next[CLASS]);
 				current[key] = value;
 				current[CLASS] = next[CLASS];
@@ -521,7 +524,7 @@ function set_attributes(
 				set_selected(/** @type {HTMLOptionElement} */ (element), value);
 			} else {
 				var name = key;
-				if (!preserve_attribute_case) {
+				if (is_html) {
 					name = normalize_attribute(name);
 				}
 
@@ -689,10 +692,7 @@ export function attribute_effect(
  */
 function get_attributes(element) {
 	return /** @type {Record<string | symbol, unknown>} **/ (
-		/** @type {any} */ (element)[ATTRIBUTES_CACHE] ??= {
-			[IS_CUSTOM_ELEMENT]: node_name(element).includes('-'),
-			[IS_HTML]: current_renderer == null && element.namespaceURI === NAMESPACE_HTML
-		}
+		/** @type {any} */ (element)[ATTRIBUTES_CACHE] ??= {}
 	);
 }
 
