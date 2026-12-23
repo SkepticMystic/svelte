@@ -949,7 +949,15 @@ function update_record(reaction, flags, length, value, error) {
 	}
 
 	// Only a global run in the real world can update its versions in place.
-	var dv = (!should_record && batch_values === null ? reaction.dv : view_read_versions) ?? [];
+	var dv =
+		(!should_record && batch_values === null ? reaction.dv : view_read_versions) ??
+		// exactly as long as needed (writing to an empty array would reserve room for 17 versions in V8)
+		// oxlint-disable-next-line unicorn/no-new-array
+		new Array(length);
+
+	// Do this before writing the versions. Growing the array by writing past its end reserves more
+	// room, which V8 frees and allocates again if the number of dependencies keeps changing
+	if (dv.length !== length) dv.length = length;
 
 	if (batch_values === null) {
 		for (var i = 0; i < length; i++) dv[i] = /** @type {Value[]} */ (read)[i].wv;
@@ -981,8 +989,6 @@ function update_record(reaction, flags, length, value, error) {
 		if (!should_record) keep_global_run(derived, flags);
 	}
 
-	if (dv.length !== length) dv.length = length;
-
 	// The edges — `reaction.edges`, and `reaction` in the `reactions` of each of them — must cover what every
 	// live run of the reaction read (its global run, and the records batches hold of it), so that a change to
 	// any of those values reaches it. A batch-local run only adds edges; a global run replaces the previous
@@ -998,7 +1004,7 @@ function update_record(reaction, flags, length, value, error) {
 			for (dep of new_deps) {
 				if (!includes.call(edges, dep)) {
 					edges.push(dep);
-					if (tracking) (dep.reactions ??= []).push(reaction);
+					if (tracking) push_reaction(dep, reaction);
 				}
 			}
 		}
@@ -1010,7 +1016,7 @@ function update_record(reaction, flags, length, value, error) {
 		}
 
 		if (tracking && new_deps !== null) {
-			for (dep of new_deps) (dep.reactions ??= []).push(reaction);
+			for (dep of new_deps) push_reaction(dep, reaction);
 		}
 
 		reaction.edges = read;
@@ -1031,7 +1037,7 @@ function update_record(reaction, flags, length, value, error) {
 		}
 
 		if (tracking) {
-			for (dep of added) (dep.reactions ??= []).push(reaction);
+			for (dep of added) push_reaction(dep, reaction);
 		}
 
 		reaction.edges = next;
@@ -1223,8 +1229,23 @@ export function prune_edges(effect) {
  * @param {Reaction} reaction
  */
 function add_reaction(signal, reaction) {
-	var reactions = (signal.reactions ??= []);
-	if (!includes.call(reactions, reaction)) reactions.push(reaction);
+	if (signal.reactions === null || !includes.call(signal.reactions, reaction)) {
+		push_reaction(signal, reaction);
+	}
+}
+
+/**
+ * Most signals have a single reaction. `[reaction]` has room for just that one,
+ * whereas pushing to an empty array would reserve room for 17 in V8
+ * @param {Value} signal
+ * @param {Reaction} reaction
+ */
+function push_reaction(signal, reaction) {
+	if (signal.reactions === null) {
+		signal.reactions = [reaction];
+	} else {
+		signal.reactions.push(reaction);
+	}
 }
 
 /**
