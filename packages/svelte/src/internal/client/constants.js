@@ -44,6 +44,8 @@ export const DESTROYING = 1 << 25;
  */
 export const EFFECT_TRANSPARENT = 1 << 16;
 export const EAGER_EFFECT = 1 << 17;
+/** An effect that evaluates a template expression itself, and so forbids writes to state like a derived does */
+export const MEMO_EFFECT = 1 << 18;
 export const EFFECT_PRESERVED = 1 << 19;
 /**
  * A branch created offscreen or kept there after an outro. Only batches that

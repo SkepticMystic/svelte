@@ -26,6 +26,9 @@ export class Memoizer {
 	/** @type {Set<Expression>} */
 	#blockers = new Set();
 
+	/** Whether an expression with state was added that is not memoized */
+	#has_unmemoized_state = false;
+
 	/**
 	 * @param {Expression} expression
 	 * @param {ExpressionMetadata} metadata
@@ -39,6 +42,7 @@ export class Memoizer {
 
 		if (!should_memoize) {
 			// no memoization required
+			this.#has_unmemoized_state ||= metadata.has_state;
 			return expression;
 		}
 
@@ -65,6 +69,18 @@ export class Memoizer {
 			memo.id.name = `$${i}`;
 			return memo.id;
 		});
+	}
+
+	/**
+	 * The memo that is the only thing its effect depends on, if any
+	 */
+	sole_memo() {
+		return this.#sync.length === 1 &&
+			this.#async.length === 0 &&
+			this.#blockers.size === 0 &&
+			!this.#has_unmemoized_state
+			? this.#sync[0]
+			: null;
 	}
 
 	blockers() {
@@ -192,10 +208,47 @@ export function build_template_chunk(
 	return { value, has_state };
 }
 
+/** Helpers that do nothing if they are called again with the same value */
+const cached_setters = ['$.set_text', '$.set_attribute', '$.set_class', '$.set_style'];
+
+/**
+ * If an effect does nothing but pass one memo to a setter that compares it with the previous value,
+ * a derived would only repeat that comparison: evaluate the expression in the effect instead
+ * @param {ComponentClientTransformState} state
+ */
+function build_memo_effect(state) {
+	const memo = state.analysis.runes && state.update.length === 1 && state.memoizer.sole_memo();
+	const update = state.update[0];
+
+	if (!memo || update.type !== 'ExpressionStatement') return null;
+
+	const { expression } = update;
+	const call = expression.type === 'AssignmentExpression' ? expression.right : expression;
+
+	if (
+		call.type !== 'CallExpression' ||
+		call.callee.type !== 'Identifier' ||
+		!cached_setters.includes(call.callee.name)
+	) {
+		return null;
+	}
+
+	const body = /** @type {Expression} */ (
+		walk(/** @type {import('estree').Node} */ (expression), null, {
+			Identifier: (node) => (node === memo.id ? memo.expression : undefined)
+		})
+	);
+
+	return b.stmt(b.call('$.memo_effect', b.arrow([], body)));
+}
+
 /**
  * @param {ComponentClientTransformState} state
  */
 export function build_render_statement(state) {
+	const memo_effect = build_memo_effect(state);
+	if (memo_effect) return memo_effect;
+
 	const { memoizer } = state;
 
 	const ids = memoizer.apply();

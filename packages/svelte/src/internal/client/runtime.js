@@ -11,6 +11,7 @@ import {
 	DIRTY,
 	MAYBE_DIRTY,
 	DERIVED,
+	MEMO_EFFECT,
 	DESTROYED,
 	BRANCH_EFFECT,
 	STATE_SYMBOL,
@@ -130,7 +131,7 @@ export function push_reaction_value(value) {
 	if (
 		active_reaction !== null &&
 		((!async_mode_flag && (active_reaction.f & REACTION_IS_UPDATING) !== 0) ||
-			(active_reaction.f & DERIVED) !== 0)
+			(active_reaction.f & (DERIVED | MEMO_EFFECT)) !== 0)
 	) {
 		(current_sources ??= new Set()).add(value);
 	}

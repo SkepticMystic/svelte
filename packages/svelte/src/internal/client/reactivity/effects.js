@@ -33,6 +33,7 @@ import {
 	ASYNC,
 	CONNECTED,
 	MANAGED_EFFECT,
+	MEMO_EFFECT,
 	DESTROYING,
 	PAUSED,
 	BOUNDARY_EFFECT
@@ -410,6 +411,16 @@ export function template_effect(fn, sync = [], async = [], blockers = []) {
 		create_effect(0, () => {
 			fn(...values.map(get));
 		});
+	});
+}
+
+/**
+ * A `template_effect` that evaluates its only memoized expression itself, instead of in a derived
+ * @param {() => void} fn
+ */
+export function memo_effect(fn) {
+	create_effect(MEMO_EFFECT, () => {
+		fn();
 	});
 }
 

@@ -16,6 +16,7 @@ import {
 import { equals, safe_equals } from './equality.js';
 import {
 	DERIVED,
+	MEMO_EFFECT,
 	DIRTY,
 	BRANCH_EFFECT,
 	EAGER_EFFECT,
@@ -159,7 +160,7 @@ export function check_mutation(source) {
 		eager_fallback && active_reaction === eager_fallback ? EAGER_EFFECT : active_reaction.f;
 	if (
 		((flags & EAGER_EFFECT) !== 0 ||
-			(!untracking && (flags & (DERIVED | BLOCK_EFFECT | ASYNC)) !== 0)) &&
+			(!untracking && (flags & (DERIVED | BLOCK_EFFECT | ASYNC | MEMO_EFFECT)) !== 0)) &&
 		is_runes() &&
 		(current_sources === null || !current_sources.has(source))
 	) {
