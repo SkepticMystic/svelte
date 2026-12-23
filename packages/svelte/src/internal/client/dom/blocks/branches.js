@@ -38,8 +38,12 @@ export class BranchManager {
 	/** @type {TemplateNode} */
 	anchor;
 
-	/** @type {Map<Batch, Key>} */
-	#batches = new Map();
+	/**
+	 * The key each uncommitted batch selected. Like `#offscreen` and `#outroing`, this is
+	 * created on demand, because most blocks render one branch and never need it.
+	 * @type {Map<Batch, Key> | null}
+	 */
+	#batches = null;
 
 	/**
 	 * Map of keys to effects that are currently rendered in the DOM.
@@ -60,15 +64,15 @@ export class BranchManager {
 	/**
 	 * Similar to #onscreen with respect to the keys, but contains branches that are not yet
 	 * in the DOM, because their insertion is deferred.
-	 * @type {Map<Key, Branch>}
+	 * @type {Map<Key, Branch> | null}
 	 */
-	#offscreen = new Map();
+	#offscreen = null;
 
 	/**
 	 * Keys of effects that are currently outroing
-	 * @type {Set<Key>}
+	 * @type {Set<Key> | null}
 	 */
-	#outroing = new Set();
+	#outroing = null;
 
 	/**
 	 * Whether to pause (i.e. outro) on change, or destroy immediately.
@@ -87,6 +91,9 @@ export class BranchManager {
 	/** @type {((batch: Batch) => void) | null} */
 	#oncommit = null;
 
+	/** @type {((batch: Batch) => void) | null} */
+	#ondiscard = null;
+
 	/**
 	 * @param {TemplateNode} anchor
 	 * @param {boolean} transition
@@ -103,7 +110,7 @@ export class BranchManager {
 	 */
 	#commit(block, batch) {
 		// if this batch was made obsolete, bail
-		if (!this.#batches.has(batch)) return;
+		if (!this.#batches?.has(batch)) return;
 
 		// A later eager block run may have deselected an ancestor before we commit.
 		if (block && batch.is_skipped(block)) {
@@ -113,24 +120,31 @@ export class BranchManager {
 			return;
 		}
 
+		this.#show(/** @type {Key} */ (this.#batches.get(batch)), batch);
+	}
+
+	/**
+	 * Put the branch for `key` in the DOM, and outro or destroy the others
+	 * @param {Key} key
+	 * @param {Batch} batch
+	 */
+	#show(key, batch) {
 		var previous_renderer = custom_renderers_flag ? push_renderer(this.#renderer) : null;
 
 		try {
-			var key = /** @type {Key} */ (this.#batches.get(batch));
-
 			var onscreen = this.#onscreen.get(key);
 
 			if (onscreen) {
 				// effect is already in the DOM — abort any current outro
 				resume_effect(onscreen);
-				this.#outroing.delete(key);
+				this.#outroing?.delete(key);
 			} else {
 				// effect is currently offscreen. put it in the DOM
-				var offscreen = this.#offscreen.get(key);
+				var offscreen = this.#offscreen?.get(key);
 
 				if (offscreen) {
 					this.#onscreen.set(key, offscreen.effect);
-					this.#offscreen.delete(key);
+					this.#offscreen?.delete(key);
 
 					if (DEV) {
 						// Tell hmr.js about the anchor it should use for updates,
@@ -156,12 +170,10 @@ export class BranchManager {
 			for (const [k, effect] of this.#onscreen) {
 				// ...except the one that was just committed
 				//    or those that are already outroing (else the transition is aborted and the effect destroyed right away)
-				if (k === key || this.#outroing.has(k)) continue;
+				if (k === key || this.#outroing?.has(k)) continue;
 
 				const on_destroy = () => {
-					const keys = Array.from(this.#batches.values());
-
-					if (keys.includes(k)) {
+					if (this.#batches !== null && Array.from(this.#batches.values()).includes(k)) {
 						// keep the effect offscreen, as another batch will need it
 						var fragment = create_fragment();
 						move_effect(effect, fragment);
@@ -170,17 +182,17 @@ export class BranchManager {
 
 						append_child(fragment, create_anchor()); // TODO can we avoid this?
 
-						this.#offscreen.set(k, { effect, fragment });
+						(this.#offscreen ??= new Map()).set(k, { effect, fragment });
 					} else {
 						destroy_effect(effect);
 					}
 
-					this.#outroing.delete(k);
+					this.#outroing?.delete(k);
 					this.#onscreen.delete(k);
 				};
 
 				if (this.#transition || !onscreen) {
-					this.#outroing.add(k);
+					(this.#outroing ??= new Set()).add(k);
 					pause_effect(effect, on_destroy, false);
 				} else {
 					on_destroy();
@@ -194,11 +206,16 @@ export class BranchManager {
 	/**
 	 * @param {Batch} batch
 	 */
-	#discard = (batch) => {
+	#discard(batch) {
+		// without uncommitted batches, there are no offscreen branches either
+		if (this.#batches === null) return;
+
 		for (const b of this.#batches.keys()) {
 			// (batches that were merged into another one don't select anything anymore)
 			if (b === batch || !b.linked) this.#batches.delete(b);
 		}
+
+		if (this.#offscreen === null) return;
 
 		const keys = Array.from(this.#batches.values());
 
@@ -208,7 +225,7 @@ export class BranchManager {
 				this.#offscreen.delete(k);
 			}
 		}
-	};
+	}
 
 	/**
 	 *
@@ -219,7 +236,7 @@ export class BranchManager {
 		var batch = /** @type {Batch} */ (current_batch);
 		var defer = should_defer_append();
 
-		if (fn && !this.#onscreen.has(key) && !this.#offscreen.has(key)) {
+		if (fn && !this.#onscreen.has(key) && !this.#offscreen?.has(key)) {
 			if (defer) {
 				var fragment = create_fragment();
 				var target = create_anchor();
@@ -232,7 +249,7 @@ export class BranchManager {
 				effect.f |= EFFECT_OFFSCREEN;
 				batch.unskip_new_effect(effect);
 
-				this.#offscreen.set(key, { effect, fragment });
+				(this.#offscreen ??= new Map()).set(key, { effect, fragment });
 			} else {
 				this.#onscreen.set(
 					key,
@@ -241,8 +258,6 @@ export class BranchManager {
 			}
 		}
 
-		this.#batches.set(batch, key);
-
 		if (hydrating) {
 			this.anchor = hydrate_node;
 		}
@@ -250,6 +265,8 @@ export class BranchManager {
 		// A block created during traversal can be inside an offscreen branch. Even on
 		// its first run, keep its selection until the batch commits or is discarded.
 		if (defer || (async_mode_flag && batch?.started)) {
+			(this.#batches ??= new Map()).set(batch, key);
+
 			for (const [k, effect] of this.#onscreen) {
 				if (k === key) {
 					batch.unskip_effect(effect);
@@ -258,7 +275,7 @@ export class BranchManager {
 				}
 			}
 
-			for (const [k, branch] of this.#offscreen) {
+			for (const [k, branch] of this.#offscreen ?? []) {
 				if (k === key) {
 					batch.unskip_effect(branch.effect);
 				} else {
@@ -267,10 +284,14 @@ export class BranchManager {
 			}
 
 			this.#oncommit ??= this.#commit.bind(this, active_effect);
+			this.#ondiscard ??= this.#discard.bind(this);
 			batch.oncommit(this.#oncommit);
-			batch.ondiscard(this.#discard);
+			batch.ondiscard(this.#ondiscard);
 		} else {
-			this.#commit(null, batch);
+			// An earlier eager block run may have selected another key for this batch. Replace it,
+			// in case code that runs while the branch is shown causes the batch to commit
+			this.#batches?.set(batch, key);
+			this.#show(key, batch);
 
 			// Sync mode only (remove once non-async mode is removed): an earlier eager block run
 			// during `flush_queued_effects` ran with `defer = true` and may have skipped this branch
