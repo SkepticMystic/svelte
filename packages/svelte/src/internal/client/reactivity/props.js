@@ -267,6 +267,34 @@ export function spread_props(...props) {
  * @returns {(() => V | ((arg: V) => V) | ((arg: V, mutation: boolean) => V))}
  */
 export function prop(props, key, flags, fallback) {
+	if ((flags & ~PROPS_IS_IMMUTABLE) !== PROPS_IS_RUNES) {
+		return writable_prop(props, key, flags, fallback);
+	}
+
+	// The most common case: the prop is only read, and its fallback doesn't need to be evaluated.
+	// This is separate from `writable_prop` so that the getter doesn't keep everything alive that
+	// `writable_prop` needs
+	var getter = () => {
+		var value = /** @type {V} */ (props[key]);
+		return value === undefined ? /** @type {V} */ (fallback) : value;
+	};
+
+	// props are evaluated when the component is created, even if they are first used later
+	getter();
+
+	return getter;
+}
+
+/**
+ * The implementation of `prop` for props that are written to, bindable or lazily initialised, or in legacy mode
+ * @template V
+ * @param {Record<string, unknown>} props
+ * @param {string} key
+ * @param {number} flags
+ * @param {V | (() => V)} [fallback]
+ * @returns {(() => V | ((arg: V) => V) | ((arg: V, mutation: boolean) => V))}
+ */
+function writable_prop(props, key, flags, fallback) {
 	var runes = !legacy_mode_flag || (flags & PROPS_IS_RUNES) !== 0;
 	var bindable = (flags & PROPS_IS_BINDABLE) !== 0;
 	var lazy = (flags & PROPS_IS_LAZY_INITIAL) !== 0;
