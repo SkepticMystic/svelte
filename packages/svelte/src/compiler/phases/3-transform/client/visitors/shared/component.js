@@ -482,7 +482,9 @@ export function build_component(node, component_name, loc, context) {
 
 		fn = (node_id) => {
 			return b.call(
-				'$.component',
+				node.type === 'Component' && is_namespace_export(node.name, context)
+					? '$.static_component'
+					: '$.component',
 				node_id,
 				b.thunk(
 					/** @type {Expression} */ (
@@ -568,4 +570,23 @@ export function build_component(node, component_name, loc, context) {
 	}
 
 	return statements.length > 1 ? b.block(statements) : statements[0];
+}
+
+/**
+ * Whether a tag like `<Dialog.Root>` refers to an export of `import * as Dialog from '...'`.
+ * Reading an export is never reactive, so the component cannot change
+ * @param {string} name
+ * @param {ComponentContext} context
+ */
+function is_namespace_export(name, context) {
+	const [object, ...path] = name.split('.');
+	const declaration = context.state.scope.get(object)?.initial;
+
+	return (
+		path.length === 1 &&
+		declaration?.type === 'ImportDeclaration' &&
+		declaration.specifiers.some(
+			(s) => s.type === 'ImportNamespaceSpecifier' && s.local.name === object
+		)
+	);
 }

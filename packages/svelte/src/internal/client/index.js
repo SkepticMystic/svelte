@@ -24,7 +24,7 @@ export {
 	renderer_snippet,
 	validate_snippet_renderer
 } from './dom/blocks/snippet.js';
-export { component } from './dom/blocks/svelte-component.js';
+export { component, static_component } from './dom/blocks/svelte-component.js';
 export { element } from './dom/blocks/svelte-element.js';
 export { head } from './dom/blocks/svelte-head.js';
 export { append_styles } from './dom/css.js';

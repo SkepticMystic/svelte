@@ -59,3 +59,24 @@ export function component(node, get_component, render_fn) {
 		branches.ensure(component, component && ((target) => render_fn(target, component)));
 	}, EFFECT_TRANSPARENT);
 }
+
+/**
+ * Like `component`, but for a component that cannot change, so no block is needed to watch it.
+ * It can still be nullish, for example `export const Foo = browser ? Bar : null`
+ * @template P
+ * @template {(props: P) => void} C
+ * @param {TemplateNode} node
+ * @param {() => C} get_component
+ * @param {(anchor: TemplateNode, component: C) => Dom | void} render_fn
+ * @returns {void}
+ */
+export function static_component(node, get_component, render_fn) {
+	if (hydrating) {
+		// the server renders it like any other dynamic component
+		component(node, get_component, render_fn);
+		return;
+	}
+
+	var fn = get_component();
+	if (fn) render_fn(node, fn);
+}
