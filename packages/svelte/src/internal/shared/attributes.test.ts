@@ -45,6 +45,17 @@ describe('class overrides', () => {
 		);
 	});
 
+	test('ignores `false` for a name that is only part of an earlier class', () => {
+		assert.equal(clsx(['foo-bar', { foo: false }, 'foo']), 'foo-bar foo');
+		assert.equal(clsx(['foo', { fo: false, foo: false, bar: true }, 'baz']), 'bar baz');
+		assert.equal(clsx(['foo', { fo: false }, 'bar', { foo: false }]), 'bar');
+	});
+
+	test('removes classes after many `false` values that match nothing', () => {
+		const misses = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`miss-${i}`, false]));
+		assert.equal(clsx(['foo bar', misses, 'baz', { bar: false }, 'qux']), 'foo baz qux');
+	});
+
 	test('preserves historical top-level falsy values', () => {
 		assert.equal(clsx(false), false);
 		assert.equal(clsx(0), 0);
