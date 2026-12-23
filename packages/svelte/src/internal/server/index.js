@@ -444,20 +444,6 @@ export function ensure_array_like(array_like_or_iterator) {
 }
 
 /**
- * @template V
- * @param {() => V} get_value
- */
-export function once(get_value) {
-	let value = /** @type {V} */ (UNINITIALIZED);
-	return () => {
-		if (value === UNINITIALIZED) {
-			value = get_value();
-		}
-		return value;
-	};
-}
-
-/**
  * Create an unique ID
  * @param {Renderer} renderer
  * @returns {string}
@@ -499,15 +485,8 @@ export { escape_html as escape };
 export function derived(fn) {
 	// deriveds created during render are memoized,
 	// deriveds created outside (e.g. SvelteKit `page` stuff) are not
-	return writable_derived(ssr_context === null ? fn : once(fn));
-}
-
-/**
- * @template T
- * @param {() => T} get_value
- * @returns {(new_value?: T) => (T | undefined)}
- */
-function writable_derived(get_value) {
+	const memoize = ssr_context !== null;
+	let value = /** @type {T | undefined} */ (UNINITIALIZED);
 	let updated_value = /** @type {T | undefined} */ (UNINITIALIZED);
 
 	return function (new_value) {
@@ -515,7 +494,11 @@ function writable_derived(get_value) {
 			updated_value = new_value;
 		}
 
-		return updated_value === UNINITIALIZED ? get_value() : updated_value;
+		if (updated_value !== UNINITIALIZED) return updated_value;
+		if (!memoize) return fn();
+		if (value === UNINITIALIZED) value = fn();
+
+		return value;
 	};
 }
 
@@ -554,6 +537,6 @@ export function update_derived_pre(derived, d = 1) {
  */
 export function async_derived(fn) {
 	return Promise.resolve(with_ssr_context(ssr_context, fn)).then((value) => {
-		return writable_derived(() => value);
+		return derived(() => value);
 	});
 }
