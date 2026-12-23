@@ -24,6 +24,12 @@ export function build_inline_component(node, expression, context) {
 	/** @type {Array<() => void>} */
 	const delayed_props = [];
 
+	/**
+	 * Whether every spread is a rest prop that is never written to, i.e. a plain object without getters.
+	 * Legacy mode is excluded because `$$restProps` can be modified while the props are evaluated
+	 */
+	let only_spreads_rest_props = true;
+
 	/** @type {Property[]} */
 	const custom_css_props = [];
 
@@ -89,6 +95,14 @@ export function build_inline_component(node, expression, context) {
 		} else if (attribute.type === 'SpreadAttribute') {
 			let expression = /** @type {Expression} */ (context.visit(attribute));
 			props_and_spreads.push(optimiser.transform(expression, attribute.metadata.expression));
+
+			const binding =
+				attribute.expression.type === 'Identifier'
+					? context.state.scope.get(attribute.expression.name)
+					: null;
+
+			only_spreads_rest_props &&=
+				context.state.analysis.runes && binding?.kind === 'rest_prop' && !binding.updated;
 		} else if (attribute.type === 'Attribute') {
 			const value = build_attribute_value(
 				attribute.value,
@@ -294,14 +308,13 @@ export function build_inline_component(node, expression, context) {
 		push_prop(b.prop('init', b.id('$$slots'), b.object(serialized_slots)));
 	}
 
-	const props_expression =
-		props_and_spreads.length === 0 ||
-		(props_and_spreads.length === 1 && Array.isArray(props_and_spreads[0]))
-			? b.object(/** @type {Property[]} */ (props_and_spreads[0] || []))
-			: b.call(
-					'$.spread_props',
-					b.array(props_and_spreads.map((p) => (Array.isArray(p) ? b.object(p) : p)))
-				);
+	// `$.spread_props` preserves getters on the spread objects. If there are none, a native spread is much faster
+	const props_expression = only_spreads_rest_props
+		? b.object(props_and_spreads.map((p) => (Array.isArray(p) ? p : b.spread(p))).flat())
+		: b.call(
+				'$.spread_props',
+				b.array(props_and_spreads.map((p) => (Array.isArray(p) ? b.object(p) : p)))
+			);
 
 	const dynamic =
 		node.type === 'SvelteComponent' || (node.type === 'Component' && node.metadata.dynamic);
