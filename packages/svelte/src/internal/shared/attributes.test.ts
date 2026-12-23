@@ -45,6 +45,12 @@ describe('class overrides', () => {
 		);
 	});
 
+	test('ignores `false` for a name that is only part of an earlier class', () => {
+		assert.equal(clsx(['foo-bar', { foo: false }, 'foo']), 'foo-bar foo');
+		assert.equal(clsx(['foo', { fo: false, foo: false, bar: true }, 'baz']), 'bar baz');
+		assert.equal(clsx(['foo', { fo: false }, 'bar', { foo: false }]), 'bar');
+	});
+
 	test('preserves historical top-level falsy values', () => {
 		assert.equal(clsx(false), false);
 		assert.equal(clsx(0), 0);

@@ -47,12 +47,16 @@ const whitespace = /[ \t\n\r\f\v\u00a0\ufeff]+/;
 
 /**
  * Like clsx, but `false` can remove classes added earlier, even across nested arrays.
- * Index occurrences so each token is added and removed at most once, rather than
+ * Classes are concatenated until one may have to be removed, and only then indexed by
+ * occurrence, so each token is added and removed at most once, rather than
  * scanning the accumulated string for every removal (including repeated misses).
  * @param {any} value
  * @returns {string}
  */
 function merge_classes(value) {
+	// classes that are not in `parts` yet
+	var pending = '';
+
 	/** @type {string[]} */
 	var parts = [];
 	/** @type {Map<string, number[]>} */
@@ -80,14 +84,7 @@ function merge_classes(value) {
 		if (!value) return;
 
 		if (typeof value === 'string' || typeof value === 'number') {
-			if (parts.length) append(' ');
-			// Keep separators as individual parts so removing a class consumes just
-			// one adjacent separator, without copying the remaining class string.
-			for (var part of ('' + value).match(
-				/[^ \t\n\r\f\v\u00a0\ufeff]+|[ \t\n\r\f\v\u00a0\ufeff]/g
-			) || []) {
-				append(part);
-			}
+			pending += (pending || parts.length ? ' ' : '') + value;
 		} else if (is_array(value)) {
 			for (var i = 0; i < value.length; i++) {
 				visit(value[i]);
@@ -99,6 +96,18 @@ function merge_classes(value) {
 					visit(key);
 				} else if (enabled === false) {
 					for (var name of key.split(whitespace)) {
+						// Only search short strings, so that many misses stay cheap
+						if (pending.length >= 1000 || pending.includes(name) || classes.has(name)) {
+							// Keep separators as individual parts so removing a class consumes just
+							// one adjacent separator, without copying the remaining class string.
+							for (var part of pending.match(
+								/[^ \t\n\r\f\v\u00a0\ufeff]+|[ \t\n\r\f\v\u00a0\ufeff]/g
+							) || []) {
+								append(part);
+							}
+							pending = '';
+						}
+
 						var occurrences = classes.get(name);
 						if (!occurrences) continue;
 						classes.delete(name);
@@ -120,7 +129,7 @@ function merge_classes(value) {
 	}
 
 	visit(value);
-	return parts.join('');
+	return parts.join('') + pending;
 }
 
 /**
