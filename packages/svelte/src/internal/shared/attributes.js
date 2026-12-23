@@ -56,6 +56,7 @@ const whitespace = /[ \t\n\r\f\v\u00a0\ufeff]+/;
 function merge_classes(value) {
 	// classes that are not in `parts` yet
 	var pending = '';
+	var searches = 0;
 
 	/** @type {string[]} */
 	var parts = [];
@@ -96,8 +97,8 @@ function merge_classes(value) {
 					visit(key);
 				} else if (enabled === false) {
 					for (var name of key.split(whitespace)) {
-						// Only search short strings, so that many misses stay cheap
-						if (pending.length >= 1000 || pending.includes(name) || classes.has(name)) {
+						// Indexing a long string costs about as much as 50 searches, so stop before that
+						if (searches++ >= 30 || pending.includes(name) || classes.has(name)) {
 							// Keep separators as individual parts so removing a class consumes just
 							// one adjacent separator, without copying the remaining class string.
 							for (var part of pending.match(

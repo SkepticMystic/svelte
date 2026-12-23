@@ -51,6 +51,11 @@ describe('class overrides', () => {
 		assert.equal(clsx(['foo', { fo: false }, 'bar', { foo: false }]), 'bar');
 	});
 
+	test('removes classes after many `false` values that match nothing', () => {
+		const misses = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`miss-${i}`, false]));
+		assert.equal(clsx(['foo bar', misses, 'baz', { bar: false }, 'qux']), 'foo baz qux');
+	});
+
 	test('preserves historical top-level falsy values', () => {
 		assert.equal(clsx(false), false);
 		assert.equal(clsx(0), 0);
